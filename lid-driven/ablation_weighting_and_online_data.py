@@ -134,7 +134,7 @@ def weighting_cases(model, solidROM, disp, load_conv, load, train_params, theta)
     for b, s in enumerate(SCHEMES):
         model.reducLoad.weights = grassmann_w.copy() if s == "Grassmann" else parameter_weights(
             s, train_params, theta)
-        err = run_online(model, solidROM, disp, load_conv, load, theta, UPDATE_THRES) # Only the snapshots before the first basis update
+        err = run_online(model, solidROM, disp, load_conv, load, theta)
         med[b], mean[b] = np.median(err), err.mean()
     return med, mean
 

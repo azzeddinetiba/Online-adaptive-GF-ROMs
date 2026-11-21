@@ -93,16 +93,18 @@ def build(train_freqs, h5, reTrainThres, updateThres, updateBasis):
     return model
 
 
-def run_online(model, test, freq):
+def run_online(model, test, freq, num_snaps=None):
     pre, post, y, _ = test
+    if num_snaps is None:
+        num_snaps = post.shape[1]
     theta = np.array([[freq]])
     model.initialize_predictions(theta)
-    out = np.empty_like(post)
-    for i in range(post.shape[1]):
+    out = np.empty_like(post[:, :num_snaps])
+    for i in range(num_snaps):
         out[:, i] = model.predict(y[:, [i]], pre[:, [i]], solidReduc=None, params=theta).ravel()
         model.augmentData(y[:, [i]], pre[:, [i]], post[:, [i]], solidReduc=None, params=theta,
                           stepsize=None, computeAngle=False)
-    return relative_error(out, post)
+    return relative_error(out, post[:, :num_snaps])
 
 
 def parameter_weights(scheme, train_freqs, freq):
