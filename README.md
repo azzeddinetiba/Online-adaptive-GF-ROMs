@@ -9,20 +9,43 @@ The repository is organized by benchmark. To reproduce a benchmark, enter its fo
 ## Repository layout
 
 ```text
+procrustes_study_core.py
+toy_procrustes_example.py
+toy_procrustes_figure.py
+
 flow-induced-vibrations/
     reproduce_flow_induced_vibrations.py
+    ablation_weighting_and_online_data.py
+    procrustes_blending_study.py
     requirements.txt
 
 lid-driven/
     reproduce_fsi_lid_driven_cavity.py
+    ablation_weighting_and_online_data.py
+    reference_sensitivity.py
+    procrustes_blending_study.py
     requirements.txt
 
 turek-fsi-2/
     reproduce_turek_case.py
+    ablation_weighting_and_online_data.py
+    procrustes_blending_study.py
     requirements.txt
 ```
 
 Each benchmark folder contains a README with its command-line arguments and example commands.
+
+## Additional studies (revision)
+
+Each benchmark folder contains additional offline studies:
+
+- `ablation_weighting_and_online_data.py`: weighting of the local regressions (Grassmann vs parameter-space weights) and contribution of the online data (pre-trained, regression retraining only, proposed model).
+- `procrustes_blending_study.py`: diagnostics of the transfer of the reduced coordinates at the basis activations (principal angles, Procrustes vs projection matrix, error accumulation, prediction error around the activations) and comparison of the blending schedule with fixed blending weights. It uses `procrustes_study_core.py` from the repository root.
+- `lid-driven/reference_sensitivity.py`: sensitivity to the reference subspace of the Grassmann interpolation.
+
+At the repository root, `toy_procrustes_example.py` is a pure-numpy toy example comparing the Procrustes (polar) matrix with the projection matrix for large subspace rotations, and `toy_procrustes_figure.py` generates the corresponding figure.
+
+Each study is run from its benchmark folder with the same environment as the reproduction script (`python <script>.py`, see `--help` for the data and output options).
 
 ## General workflow
 

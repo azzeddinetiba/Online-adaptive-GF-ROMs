@@ -71,3 +71,10 @@ python reproduce_flow_induced_vibrations.py \
 ## Outputs
 
 The output directory contains the latent-space, projection-error, angle-shift, model-comparison, and basis-mode figures described in the script module docstring, together with the saved numerical arrays.
+
+## Additional offline studies
+
+No FSI coupling is run; the same data and environment as above are used. Results are saved in `results_figures_arrays/`.
+
+- `python ablation_weighting_and_online_data.py`: weighting of the local regressions (Grassmann vs parameter-space weights) and contribution of the online data (pre-trained, regression retraining only, proposed).
+- `python procrustes_blending_study.py`: transfer of the reduced coordinates at the basis activations (Procrustes vs projection matrix, error accumulation, error before/after activations) and online blending variants. Needs `../procrustes_study_core.py`.

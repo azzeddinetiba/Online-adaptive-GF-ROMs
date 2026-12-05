@@ -73,3 +73,11 @@ python reproduce_fsi_lid_driven_cavity.py \
 ## Outputs
 
 Generated figures and arrays are written to `results_figures_arrays/` by default. The `dt03` case produces the prediction, projection-error, angle-shift, and accuracy-comparison figures. The `dt01` case produces the latent-space, prediction, and force-mode figures.
+
+## Additional offline studies
+
+No FSI coupling is run; the same data and environment as above are used. Results are saved in `results_figures_arrays/`.
+
+- `python ablation_weighting_and_online_data.py`: weighting of the local regressions (Grassmann vs parameter-space weights) and contribution of the online data (pre-trained, regression retraining only, proposed).
+- `python reference_sensitivity.py`: sensitivity to the reference subspace of the Grassmann interpolation (reference sweep and leave-one-out over the training grid).
+- `python procrustes_blending_study.py`: transfer of the reduced coordinates at the basis activations (Procrustes vs projection matrix, error accumulation, error before/after activations) and online blending variants. Needs `../procrustes_study_core.py`.
