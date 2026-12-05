@@ -64,3 +64,10 @@ python reproduce_turek_case.py --skip-projection-errors
 ## Outputs
 
 All figures and saved arrays are placed in the one output directory. The script produces latent-space trajectory figures, the latent prediction-step figure, optional projection-error and angle-shift figures, the final model-accuracy comparison, and the corresponding numerical arrays.
+
+## Additional offline studies
+
+No FSI coupling is run; the same data and environment as above are used. Results are saved in `results_figures_arrays/`.
+
+- `python ablation_weighting_and_online_data.py`: weighting of the local regressions (Grassmann vs parameter-space weights) and contribution of the online data (pre-trained, regression retraining only, proposed).
+- `python procrustes_blending_study.py`: transfer of the reduced coordinates at the basis activations (Procrustes vs projection matrix, error accumulation, error before/after activations) and online blending variants. Needs `../procrustes_study_core.py`.
