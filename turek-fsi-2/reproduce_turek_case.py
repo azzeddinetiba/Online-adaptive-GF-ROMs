@@ -91,7 +91,7 @@ from importData import importData
 from rom_am.fluid_surrogate import FluidSurrog
 from rom_am.tracked_fluid_surrogate import TrackedFluidSurrog
 from rom_am.rdmdc import RDMDC
-from rom_am.utils import angles
+from rom_am.utils.riemannian import angles
 
 DATA_ROOT = args.data_root
 OUTPUT_DIR = args.output_dir

@@ -97,7 +97,7 @@ def build(fluid_lists, params, solidROM, reTrainThres, updateThres, updateBasis,
     loadD, dispD, loadConvD = fluid_lists
     model = TrackedFluidSurrog(
         reTrainThres=reTrainThres, maxLen=MAX_LEN, updateBasis=updateBasis, updateThres=updateThres,
-        updateOmega=True, output_folder=SIDE_FOLDER)
+        updateOmega=True, output_folder=SIDE_FOLDER, aligned_high_accuracy=True)
     model.train(dispD, loadConvD, loadD, params=params, solidReduc=solidROM.reducLoad, **TRAIN_KWARGS, refP=refP)
     return model
 

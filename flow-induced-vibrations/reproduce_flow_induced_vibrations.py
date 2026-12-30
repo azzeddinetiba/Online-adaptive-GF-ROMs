@@ -84,7 +84,7 @@ else:
 from rom_am.fluid_surrogate import FluidSurrog
 from rom_am.tracked_fluid_surrogate import TrackedFluidSurrog
 from rom_am.rdmdc import RDMDC
-from rom_am.utils import rank1_update
+from rom_am.utils.riemannian import rank1_update
 
 # ---------------------------------------------------------------------------
 # Matplotlib / LaTeX settings
@@ -474,7 +474,7 @@ computeOnlineAngle = COMPUTE_ONLINE_ANGLES
 if computeTotalAngle:
     firstPredictedBasis = fluidSurr.cloneBasis.copy()
     totalAngle = []
-    from rom_am.utils import angles
+    from rom_am.utils.riemannian import angles
 
 t0 = time.time()
 results = np.empty_like(fieldsData_post_tst[0])

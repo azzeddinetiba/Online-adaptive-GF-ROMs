@@ -34,7 +34,7 @@ from rom_am.fluid_surrogate import FluidSurrog
 from rom_am.tracked_fluid_surrogate import TrackedFluidSurrog
 from rom_am.dimreducers.rom_am.podReducer import PodReducer
 from rom_am.dimreducers.rom_am.manifReducer import ManifInterpReducer
-from rom_am.utils import angles
+from rom_am.utils.riemannian import angles
 
 F_MU_CODES = [
     "05mu08", "05mu12", "05mu17",
@@ -66,7 +66,7 @@ def parse_args():
 
 
 def principal_angles(A, B):
-    angs, _ = angles(A, B)
+    angs, _ = angles(A, B, aligned_high_accuracy=True)
     return angs
 
 
@@ -134,7 +134,7 @@ def run_loo(names, out_dir):
         for j in range(P - 1):
             manif = ManifInterpReducer(RANK, m=M_WEIGHT)
             manif.train(locals_, prm_rest, precomp_mean=mean_, precomp_std=std_, refP=j)
-            manif.predictNewModes(PARAM_INS[:, [k]], locals_)
+            manif.predictNewModes(PARAM_INS[:, [k]], locals_, aligned_high_accuracy=True)
             e_pred[k, j] = np.median(projection_errors(manif, X))
             ang_pred[k, j] = np.rad2deg(principal_angles(manif.pod.modes, oracle.pod.modes).max())
 

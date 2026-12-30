@@ -43,7 +43,7 @@ from importData import importData
 from rom_am.fluid_surrogate import FluidSurrog
 from rom_am.tracked_fluid_surrogate import TrackedFluidSurrog
 from rom_am.rdmdc import RDMDC
-from rom_am.utils import angles
+from rom_am.utils.riemannian import angles
 
 
 def parse_args():
@@ -218,7 +218,7 @@ def run_case_dt03():
     t0 = time.time()
     fluidSurr = TrackedFluidSurrog(
         reTrainThres=reTrainThres, maxLen=maxLen,
-        updateBasis=True, updateThres=updateThres, updateOmega=True,
+        updateBasis=True, updateThres=updateThres, updateOmega=True, aligned_high_accuracy=True
     )
     fluidSurr.train(
         dispData_forFluid, loadConvData_forFluid, loadData_forFluid,
@@ -263,7 +263,7 @@ def run_case_dt03():
 
     fluidSurr3 = TrackedFluidSurrog(
         reTrainThres=reTrainThres, maxLen=maxLen, updateBasis=True,
-        updateThres=2_200_000, updateOmega=True,
+        updateThres=2_200_000, updateOmega=True, aligned_high_accuracy=True
     )
     fluidSurr3.train(
         dispData_forFluid, loadConvData_forFluid, loadData_forFluid,
@@ -400,7 +400,7 @@ def run_case_dt03():
             stepsize=None, computeAngle=computeOnlineAngle,
         )
         if computeTotalAngle:
-            totalAngle.append(angles(firstPredictedBasis, fluidSurr.cloneBasis))
+            totalAngle.append(angles(firstPredictedBasis, fluidSurr.cloneBasis, aligned_high_accuracy=True))
 
     if args.skip_online_angle_comp and args.skip_total_angle_comp and args.skip_projection_errors:
         # Those three operations are expensive
@@ -478,7 +478,7 @@ def run_case_dt03():
         t0= time.time()
         fluidSurrNln = TrackedFluidSurrog(
             reTrainThres=reTrainThres, maxLen=maxLen, updateBasis=True,
-            updateThres=updateThres, updateOmega=True,
+            updateThres=updateThres, updateOmega=True, aligned_high_accuracy=True
         )
         fluidSurrNln.train(
             dispData_forFluid, loadConvData_forFluid, loadData_forFluid,
@@ -697,7 +697,7 @@ def run_case_dt01():
 
     fluidSurr = TrackedFluidSurrog(
         reTrainThres=reTrainThres, maxLen=maxLen, updateBasis=True,
-        updateThres=updateThres, updateOmega=True,
+        updateThres=updateThres, updateOmega=True, aligned_high_accuracy=True
     )
     fluidSurr.train(
         dispData_forFluid, loadConvData_forFluid, loadData_forFluid,
