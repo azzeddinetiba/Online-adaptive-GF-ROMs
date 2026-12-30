@@ -42,7 +42,7 @@ if __name__ == "__main__":
         test = abl.load_test(h5, f)
         for name in args.variants:
             t0 = time.time()
-            abl.TrackedFluidSurrog = functools.partial(DiagTracked, **VARIANTS[name])
+            abl.TrackedParamDynSurrogate = functools.partial(DiagTracked, **VARIANTS[name])
             t_build = time.time()
             model = abl.build(train_freqs, h5, abl.REGRESSION_FREQUENCY, abl.BASIS_FREQUENCY, True)
             t_build = time.time() - t_build

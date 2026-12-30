@@ -30,8 +30,8 @@ plt.rcParams.update({"text.usetex": True, "font.family": "Helvetica"})
 sys.path.append("./dataLoadingScripts/")
 
 from importData import importData
-from rom_am.fluid_surrogate import FluidSurrog
-from rom_am.tracked_fluid_surrogate import TrackedFluidSurrog
+from rom_am.dyn_surrogate import DynSurrogate
+from rom_am.tracked_param_dyn_surrogate import TrackedParamDynSurrogate
 from rom_am.dimreducers.rom_am.podReducer import PodReducer
 from rom_am.dimreducers.rom_am.manifReducer import ManifInterpReducer
 from rom_am.utils.riemannian import angles
@@ -161,10 +161,10 @@ def run_reference_sweep(data_root, names, out_dir):
 
     (_, _, _, _, loadSol, dispSol, dispConvSol, _) = importData(
         names, REMOVE_DTS, remove_corners=True, remove_noise=True, cutoff_incr=CUTOFF_INCR)
-    solidROM = FluidSurrog(maxLen=11000, reTrainThres=780)
-    solidROM.train(loadSol, dispConvSol, dispSol, rank_pres=0.999999, rank_disp=20, smoothing=1e-6,
+    solidROM = DynSurrogate(maxLen=11000, reTrainThres=780)
+    solidROM.train(loadSol, dispConvSol, dispSol, rank_state=0.999999, rank_control=20, smoothing=1e-6,
                    kernel="polyC", degree=1, norm=[True, True], center=[True, True],
-                   normalization=["max", "max"], norm_regr="max", solidReduc=None)
+                   normalization=["max", "max"], norm_regr="max", controlReduc=None)
 
     (loadTest, dispTest, loadConvTest, *_) = importData(
         test_names, test_remove_dts, remove_noise=True, remove_corners=True, cutoff_incr=CUTOFF_INCR)
@@ -178,26 +178,26 @@ def run_reference_sweep(data_root, names, out_dir):
     for ref in range(P):
         t0 = time.time()
         loadD, dispD, loadConvD, *_ = load_train(names, return_list=True)
-        fluidSurr = TrackedFluidSurrog(
+        fluidSurr = TrackedParamDynSurrogate(
             reTrainThres=50, maxLen=2100, updateBasis=True, updateThres=120, updateOmega=True,
             output_folder="results_figures_arrays/coSimData_refsweep")
         fluidSurr.train(
-            dispD, loadConvD, loadD, rank_pres=RANK, smoothing="auto", kernel="polyC", degree=2,
+            dispD, loadConvD, loadD, rank_state=RANK, smoothing="auto", kernel="polyC", degree=2,
             norm=[False, True], norm_regr="max", normalization=["max", "norm"],
-            params=PARAM_INS, weights=True, solidReduc=solidROM.reducLoad,
+            params=PARAM_INS, weights=True, controlReduc=solidROM.reducState,
             multiple_param_regressor=True, cleanup=True, refP=ref)
         fluidSurr.initialize_predictions(np.array([[1.0], [1.0]]))
         phi0.append(fluidSurr.cloneBasis.copy())
-        static_err[ref] = np.median(projection_errors(fluidSurr.reducLoad, loadTest)[-204:-4])
+        static_err[ref] = np.median(projection_errors(fluidSurr.reducState, loadTest)[-204:-4])
 
         results = np.empty_like(loadTest)
         for i in range(dispTest.shape[1]):
             results[:, i] = fluidSurr.predict(
                 dispTest[:, [i]], loadConvTest[:, [i]],
-                solidReduc=solidROM.reducLoad, params=np.array([[1.0], [1.0]])).ravel()
+                controlReduc=solidROM.reducState, params=np.array([[1.0], [1.0]])).ravel()
             fluidSurr.augmentData(
                 dispTest[:, [i]], loadConvTest[:, [i]], loadTest[:, [i]],
-                solidReduc=solidROM.reducLoad, params=np.array([[1.0], [1.0]]),
+                controlReduc=solidROM.reducState, params=np.array([[1.0], [1.0]]),
                 stepsize=None, computeAngle=False)
         phiN.append(fluidSurr.cloneBasis.copy())
         err = relative_error(results, loadTest)[-204:-4] # The error on the last 200 steps

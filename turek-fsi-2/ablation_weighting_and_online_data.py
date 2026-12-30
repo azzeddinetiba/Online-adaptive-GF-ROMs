@@ -27,8 +27,8 @@ import matplotlib.pyplot as plt
 sys.path.append("./trainScripts/")
 
 from importData import importData
-from rom_am.fluid_surrogate import FluidSurrog
-from rom_am.tracked_fluid_surrogate import TrackedFluidSurrog
+from rom_am.dyn_surrogate import DynSurrogate
+from rom_am.tracked_param_dyn_surrogate import TrackedParamDynSurrogate
 
 DT_NAME = "dt01"
 DT = 0.01
@@ -79,33 +79,33 @@ def setup_solid_rom(names):
     """Solid ROM as in reproduce_turek_case.py, refreshed against the interpolated fluid reducer."""
     remove_dts = [REMOVE_DTS_SINGLE] * len(names)
     (_, _, _, _, loadSol, dispSol, dispConvSol, _) = importData(names, remove_dts, **import_kwargs())
-    solidROM = FluidSurrog(maxLen=11000, reTrainThres=780)
-    solidROM.train(loadSol, dispConvSol, dispSol, rank_pres=18, rank_disp=3, smoothing=1e-6,
+    solidROM = DynSurrogate(maxLen=11000, reTrainThres=780)
+    solidROM.train(loadSol, dispConvSol, dispSol, rank_state=18, rank_control=3, smoothing=1e-6,
                    kernel="polyC", degree=1, norm=[True, True], center=[True, True],
-                   normalization=["max", "max"], norm_regr="max", solidReduc=None)
-    solidReducSaved = copy.deepcopy(solidROM.reducLoad)
+                   normalization=["max", "max"], norm_regr="max", controlReduc=None)
+    solidReducSaved = copy.deepcopy(solidROM.reducState)
     return loadSol, dispSol, dispConvSol, solidReducSaved
 
 
 def refresh_solid_rom(solid_data, solidReducSaved, fluid_reduc):
     loadSol, dispSol, dispConvSol = solid_data
-    solidROM = FluidSurrog(maxLen=11000, reTrainThres=780)
-    solidROM.train(loadSol, dispConvSol, dispSol, rank_pres=18, rank_disp=3, smoothing=1e-6,
+    solidROM = DynSurrogate(maxLen=11000, reTrainThres=780)
+    solidROM.train(loadSol, dispConvSol, dispSol, rank_state=18, rank_control=3, smoothing=1e-6,
                    kernel="polyC", degree=1, norm=[True, True], center=[True, True],
-                   normalization=["max", "max"], norm_regr="max", solidReduc=fluid_reduc,
-                   precomputedReducLoad=solidReducSaved)
+                   normalization=["max", "max"], norm_regr="max", controlReduc=fluid_reduc,
+                   precomputedReducState=solidReducSaved)
     return solidROM
 
 
 def build(names, solidReducSaved, reTrainThres, updateThres, updateBasis):
     remove_dts = [REMOVE_DTS_SINGLE] * len(names)
     loadD, dispD, loadConvD, *_ = importData(names, remove_dts, return_list=True, **import_kwargs())
-    model = TrackedFluidSurrog(
+    model = TrackedParamDynSurrogate(
         reTrainThres=reTrainThres, maxLen=MAX_LEN, updateBasis=updateBasis, updateThres=updateThres,
         updateOmega=True, output_folder=SIDE_FOLDER)
-    model.train(dispD, loadConvD, loadD, rank_pres=RANK, smoothing=1e-5, kernel="polyC", degree=2,
+    model.train(dispD, loadConvD, loadD, rank_state=RANK, smoothing=1e-5, kernel="polyC", degree=2,
                 norm=[False, True], norm_regr="std", normalization=["max", "norm"], params=PARAM_INS,
-                weights=True, solidReduc=solidReducSaved, multiple_param_regressor=True, cleanup=True)
+                weights=True, controlReduc=solidReducSaved, multiple_param_regressor=True, cleanup=True)
     return model
 
 
@@ -122,9 +122,9 @@ def run_online(model, solidROM, test, num_steps=None):
     model.initialize_predictions(BENCHMARK)
     out = np.empty_like(loadT[:, :n])
     for i in range(n):
-        out[:, i] = model.predict(dispT[:, [i]], loadConvT[:, [i]], solidReduc=solidROM.reducLoad,
+        out[:, i] = model.predict(dispT[:, [i]], loadConvT[:, [i]], controlReduc=solidROM.reducState,
                                   params=BENCHMARK).ravel()
-        model.augmentData(dispT[:, [i]], loadConvT[:, [i]], loadT[:, [i]], solidReduc=solidROM.reducLoad,
+        model.augmentData(dispT[:, [i]], loadConvT[:, [i]], loadT[:, [i]], controlReduc=solidROM.reducState,
                           params=BENCHMARK, stepsize="complete", computeAngle=False)
     return relative_error(out, loadT[:, :n])
 
@@ -145,7 +145,7 @@ def prepare(data_root):
     loadSol, dispSol, dispConvSol, solidReducSaved = setup_solid_rom(names)
     ref_model = build(names, solidReducSaved, NEVER, NEVER, False)
     ref_model.initialize_predictions(BENCHMARK)
-    solidROM = refresh_solid_rom((loadSol, dispSol, dispConvSol), solidReducSaved, ref_model.reducLoad)
+    solidROM = refresh_solid_rom((loadSol, dispSol, dispConvSol), solidReducSaved, ref_model.reducState)
     return names, solidReducSaved, solidROM, ref_model
 
 
@@ -155,13 +155,13 @@ def study_weighting(data_root, out_dir):
     print("=" * 70)
     names, solidReducSaved, solidROM, model = prepare(data_root)
     test = load_test(data_root)
-    grassmann_w = model.reducLoad.weights.copy()
+    grassmann_w = model.reducState.weights.copy()
     med, mean = np.zeros(len(SCHEMES)), np.zeros(len(SCHEMES))
     for b, s in enumerate(SCHEMES):
-        model.reducLoad.weights = grassmann_w.copy() if s == "Grassmann" else parameter_weights(s)
+        model.reducState.weights = grassmann_w.copy() if s == "Grassmann" else parameter_weights(s)
         err = run_online(model, solidROM, test, WEIGHTING_STEPS)[:-4]
         med[b], mean[b] = np.median(err), err.mean()
-        print(f"  {s:20s} weights={np.round(model.reducLoad.weights, 3)} median={med[b]:.3e} mean={mean[b]:.3e}")
+        print(f"  {s:20s} weights={np.round(model.reducState.weights, 3)} median={med[b]:.3e} mean={mean[b]:.3e}")
     np.savez(f"{out_dir}/ablation_weighting_turek.npz", med=med[None], mean=mean[None], schemes=SCHEMES)
 
 

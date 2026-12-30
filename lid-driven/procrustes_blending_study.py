@@ -51,7 +51,7 @@ if __name__ == "__main__":
     results = {}
     for name in args.variants:
         t0 = time.time()
-        abl.TrackedFluidSurrog = functools.partial(DiagTracked, **VARIANTS[name])
+        abl.TrackedParamDynSurrogate = functools.partial(DiagTracked, **VARIANTS[name])
         t_build = time.time()
         model = abl.build((loadD, dispD, loadConvD), abl.PARAM_INS, solidROM, abl.RETRAIN_THRES,
                           abl.UPDATE_THRES, True)

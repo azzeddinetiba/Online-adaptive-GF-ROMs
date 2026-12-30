@@ -10,4 +10,4 @@ numpy==2.2.5
 scikit-learn==1.6.1
 scipy==1.15.2
 matplotlib==3.10.1
-rom_am @ git+https://github.com/azzeddinetiba/rom_am@v0.3.2
+rom_am @ git+https://github.com/azzeddinetiba/rom_am@v0.4.0

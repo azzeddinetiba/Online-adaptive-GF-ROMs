@@ -25,8 +25,8 @@ import matplotlib.pyplot as plt
 sys.path.append("./dataLoadingScripts/")
 
 from importData import importData
-from rom_am.fluid_surrogate import FluidSurrog
-from rom_am.tracked_fluid_surrogate import TrackedFluidSurrog
+from rom_am.dyn_surrogate import DynSurrogate
+from rom_am.tracked_param_dyn_surrogate import TrackedParamDynSurrogate
 
 F_MU_CODES = [
     "05mu08", "05mu12", "05mu17",
@@ -53,7 +53,7 @@ SIDE_FOLDER = "results_figures_arrays/coSimData_ablation"
 SCHEMES = ["Grassmann", "parameter IDW", "nearest (parameter)", "uniform"]
 
 TRAIN_KWARGS = dict(
-    rank_pres=RANK, smoothing="auto", kernel="polyC", degree=2, norm=[False, True], norm_regr="max",
+    rank_state=RANK, smoothing="auto", kernel="polyC", degree=2, norm=[False, True], norm_regr="max",
     normalization=["max", "norm"], weights=True, multiple_param_regressor=True, cleanup=True
 )
 
@@ -86,19 +86,19 @@ def import_kwargs():
 def train_solid_rom(names):
     (_, _, _, _, loadSol, dispSol, dispConvSol, _) = importData(
         names, REMOVE_DTS * len(names), remove_corners=True, remove_noise=True, cutoff_incr=CUTOFF_INCR)
-    solidROM = FluidSurrog(maxLen=11000, reTrainThres=780)
-    solidROM.train(loadSol, dispConvSol, dispSol, rank_pres=0.999999, rank_disp=20, smoothing=1e-6,
+    solidROM = DynSurrogate(maxLen=11000, reTrainThres=780)
+    solidROM.train(loadSol, dispConvSol, dispSol, rank_state=0.999999, rank_control=20, smoothing=1e-6,
                    kernel="polyC", degree=1, norm=[True, True], center=[True, True],
-                   normalization=["max", "max"], norm_regr="max", solidReduc=None)
+                   normalization=["max", "max"], norm_regr="max", controlReduc=None)
     return solidROM
 
 
 def build(fluid_lists, params, solidROM, reTrainThres, updateThres, updateBasis, refP=0):
     loadD, dispD, loadConvD = fluid_lists
-    model = TrackedFluidSurrog(
+    model = TrackedParamDynSurrogate(
         reTrainThres=reTrainThres, maxLen=MAX_LEN, updateBasis=updateBasis, updateThres=updateThres,
         updateOmega=True, output_folder=SIDE_FOLDER, aligned_high_accuracy=True)
-    model.train(dispD, loadConvD, loadD, params=params, solidReduc=solidROM.reducLoad, **TRAIN_KWARGS, refP=refP)
+    model.train(dispD, loadConvD, loadD, params=params, controlReduc=solidROM.reducState, **TRAIN_KWARGS, refP=refP)
     return model
 
 
@@ -108,9 +108,9 @@ def run_online(model, solidROM, disp, load_conv, load, theta, num_snaps=None):
     model.initialize_predictions(theta)
     out = np.empty_like(load[:, :num_snaps])
     for i in range(num_snaps):
-        out[:, i] = model.predict(disp[:, [i]], load_conv[:, [i]], solidReduc=solidROM.reducLoad,
+        out[:, i] = model.predict(disp[:, [i]], load_conv[:, [i]], controlReduc=solidROM.reducState,
                                   params=theta).ravel()
-        model.augmentData(disp[:, [i]], load_conv[:, [i]], load[:, [i]], solidReduc=solidROM.reducLoad,
+        model.augmentData(disp[:, [i]], load_conv[:, [i]], load[:, [i]], controlReduc=solidROM.reducState,
                           params=theta, stepsize=None, computeAngle=False)
     return relative_error(out, load[:, :num_snaps])
 
@@ -129,10 +129,10 @@ def parameter_weights(scheme, train_params, theta):
 def weighting_cases(model, solidROM, disp, load_conv, load, train_params, theta):
     """Median and mean error of the pre-trained model for each weighting scheme."""
     model.initialize_predictions(theta)
-    grassmann_w = model.reducLoad.weights.copy()
+    grassmann_w = model.reducState.weights.copy()
     med, mean = np.zeros(len(SCHEMES)), np.zeros(len(SCHEMES))
     for b, s in enumerate(SCHEMES):
-        model.reducLoad.weights = grassmann_w.copy() if s == "Grassmann" else parameter_weights(
+        model.reducState.weights = grassmann_w.copy() if s == "Grassmann" else parameter_weights(
             s, train_params, theta)
         err = run_online(model, solidROM, disp, load_conv, load, theta)
         med[b], mean[b] = np.median(err), err.mean()

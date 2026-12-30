@@ -2,10 +2,10 @@
 Reproduce results and figures for the flow-induced vibrations benchmark (oscillating cylinder).
 
 This script trains and evaluates several surrogate models for online fluid field prediction:
-  - Global static basis with linear interpolation (FluidSurrog)
+  - Global static basis with linear interpolation (DynSurrogate)
   - Global static basis with nonlinear regression
   - Global static basis with parametric regression
-  - Local static basis with linear interpolation (TrackedFluidSurrog, no basis update)
+  - Local static basis with linear interpolation (TrackedParamDynSurrogate, no basis update)
   - Proposed: Local basis with GROUSE update + linear interpolation
   - Proposed: Local basis with GROUSE update + nonlinear regression
   - Local basis with PAST update + nonlinear regression
@@ -81,8 +81,8 @@ else:
     COMPUTE_ONLINE_ANGLES = True
     COMPUTE_TOTAL_ANGLES = True
 
-from rom_am.fluid_surrogate import FluidSurrog
-from rom_am.tracked_fluid_surrogate import TrackedFluidSurrog
+from rom_am.dyn_surrogate import DynSurrogate
+from rom_am.tracked_param_dyn_surrogate import TrackedParamDynSurrogate
 from rom_am.rdmdc import RDMDC
 from rom_am.utils.riemannian import rank1_update
 
@@ -104,7 +104,7 @@ N_GRID       = 6405            # spatial grid points per field
 N_FIELDS     = len(FIELD_NAMES)
 RANK         = 64              # maximum of 99.9% energy criterion-based ranks
 # This rank is calculated on an a priori basis. Computing it inside
-# TrackedFluidSurrog.train() is not yet implemented. It will be soon.
+# TrackedParamDynSurrogate.train() is not yet implemented. It will be soon.
 # That would not change the behaviour or computing time.
 
 train_params   = ["f0p50_A0p20", "f0p70_A0p20", "f1p10_A0p20", "f1p30_A0p20"]
@@ -160,7 +160,7 @@ N_TST = LEN_TST - 1   # number of prediction steps
 # Helper: common training keyword arguments (shared across most models)
 # ===========================================================================
 COMMON_TRAIN_KWARGS = dict(
-    rank_pres      = RANK,
+    rank_state      = RANK,
     smoothing      = "auto",
     kernel         = "polyC",
     degree         = 1,
@@ -168,7 +168,7 @@ COMMON_TRAIN_KWARGS = dict(
     norm_regr      = "max",
     normalization  = ["max", "norm"],
     weights        = True,
-    solidReduc     = None,
+    controlReduc     = None,
 )
 REGRESSION_FREQUENCY = 80
 BASIS_FREQUENCY      = 170
@@ -181,7 +181,7 @@ def relative_error(pred, true):
 # 3.  Model A – Global static basis, linear interpolation
 # ===========================================================================
 print("Training Model A: Global static basis (linear) ...")
-fluidSurr2 = FluidSurrog(reTrainThres=REGRESSION_FREQUENCY, maxLen=1000)
+fluidSurr2 = DynSurrogate(reTrainThres=REGRESSION_FREQUENCY, maxLen=1000)
 fluidSurr2.train(
     np.hstack(yData),
     np.hstack(fieldsData_pre),
@@ -194,11 +194,11 @@ fluidSurr2.train(
 results2 = np.empty_like(fieldsData_post_tst[0])
 for i in range(N_TST):
     results2[:, i] = fluidSurr2.predict(
-        yData_tst[0][:, [i]], fieldsData_pre_tst[0][:, [i]], solidReduc=None
+        yData_tst[0][:, [i]], fieldsData_pre_tst[0][:, [i]], controlReduc=None
     ).ravel()
     fluidSurr2.augmentData(
         yData_tst[0][:, [i]], fieldsData_pre_tst[0][:, [i]],
-        fieldsData_post_tst[0][:, [i]], solidReduc=None,
+        fieldsData_post_tst[0][:, [i]], controlReduc=None,
     )
 errs2 = relative_error(results2, fieldsData_post_tst[0])
 
@@ -206,7 +206,7 @@ errs2 = relative_error(results2, fieldsData_post_tst[0])
 # 4.  Model B – Global static basis, nonlinear (cubic) regression
 # ===========================================================================
 print("Training Model B: Global static basis (nonlinear) ...")
-fluidSurr2Nln = FluidSurrog(reTrainThres=REGRESSION_FREQUENCY, maxLen=1000)
+fluidSurr2Nln = DynSurrogate(reTrainThres=REGRESSION_FREQUENCY, maxLen=1000)
 fluidSurr2Nln.train(
     np.hstack(yData),
     np.hstack(fieldsData_pre),
@@ -218,11 +218,11 @@ fluidSurr2Nln.train(
 results2Nln = np.empty_like(fieldsData_post_tst[0])
 for i in range(N_TST):
     results2Nln[:, i] = fluidSurr2Nln.predict(
-        yData_tst[0][:, [i]], fieldsData_pre_tst[0][:, [i]], solidReduc=None
+        yData_tst[0][:, [i]], fieldsData_pre_tst[0][:, [i]], controlReduc=None
     ).ravel()
     fluidSurr2Nln.augmentData(
         yData_tst[0][:, [i]], fieldsData_pre_tst[0][:, [i]],
-        fieldsData_post_tst[0][:, [i]], solidReduc=None,
+        fieldsData_post_tst[0][:, [i]], controlReduc=None,
     )
 errs2Nln = relative_error(results2Nln, fieldsData_post_tst[0])
 
@@ -235,7 +235,7 @@ params_repeated = np.repeat(
     param_ins, [a.shape[1] for a in fieldsData_post], axis=1
 )
 
-fluidSurr4 = FluidSurrog(reTrainThres=REGRESSION_FREQUENCY, maxLen=1000)
+fluidSurr4 = DynSurrogate(reTrainThres=REGRESSION_FREQUENCY, maxLen=1000)
 fluidSurr4.train(
     np.hstack(yData),
     np.hstack(fieldsData_pre),
@@ -249,11 +249,11 @@ results4 = np.empty_like(fieldsData_post_tst[0])
 for i in range(N_TST):
     results4[:, i] = fluidSurr4.predict(
         yData_tst[0][:, [i]], fieldsData_pre_tst[0][:, [i]],
-        solidReduc=None, params=np.array([[0.9]])
+        controlReduc=None, params=np.array([[0.9]])
     ).ravel()
     fluidSurr4.augmentData(
         yData_tst[0][:, [i]], fieldsData_pre_tst[0][:, [i]],
-        fieldsData_post_tst[0][:, [i]], solidReduc=None,
+        fieldsData_post_tst[0][:, [i]], controlReduc=None,
         params=np.array([[0.9]]),
     )
 errs4 = relative_error(results4, fieldsData_post_tst[0])
@@ -262,7 +262,7 @@ errs4 = relative_error(results4, fieldsData_post_tst[0])
 # 6.  Model D – Local static basis, linear interpolation (no basis update)
 # ===========================================================================
 print("Training Model D: Local static basis (no update) ...")
-fluidSurr3 = TrackedFluidSurrog(
+fluidSurr3 = TrackedParamDynSurrogate(
     reTrainThres=REGRESSION_FREQUENCY, maxLen=1000,
     updateBasis=True, updateThres=500000,
     automatic_weight=True, eps_for_automatic_weight=4.,
@@ -281,11 +281,11 @@ results3 = np.empty_like(fieldsData_post_tst[0])
 for i in range(N_TST):
     results3[:, i] = fluidSurr3.predict(
         yData_tst[0][:, [i]], fieldsData_pre_tst[0][:, [i]],
-        solidReduc=None, params=np.array([[0.9]])
+        controlReduc=None, params=np.array([[0.9]])
     ).ravel()
     fluidSurr3.augmentData(
         yData_tst[0][:, [i]], fieldsData_pre_tst[0][:, [i]],
-        fieldsData_post_tst[0][:, [i]], solidReduc=None,
+        fieldsData_post_tst[0][:, [i]], controlReduc=None,
         params=np.array([[0.9]]),
     )
 errs3 = relative_error(results3, fieldsData_post_tst[0])
@@ -295,7 +295,7 @@ errs3 = relative_error(results3, fieldsData_post_tst[0])
 # ===========================================================================
 print("Training Model E (Proposed - GROUSE, linear) ...")
 t0 = time.time()
-fluidSurr = TrackedFluidSurrog(
+fluidSurr = TrackedParamDynSurrogate(
     reTrainThres=REGRESSION_FREQUENCY, maxLen=1000,
     updateBasis=True, updateThres=BASIS_FREQUENCY,
     automatic_weight=True, eps_for_automatic_weight=4.,
@@ -321,7 +321,7 @@ t0 = time.time()
 fluidSurr.initialize_predictions(np.array([[0.9]]))
 t1 = time.time()
 print(f"  Pre-prediction time: {t1 - t0:.3f} s")
-print(f"  Initial weights: {fluidSurr.reducLoad.weights}")
+print(f"  Initial weights: {fluidSurr.reducState.weights}")
 
 
 # ===========================================================================
@@ -340,26 +340,26 @@ strtIncrems_lat = [390, 390, 390, 400]
 strtIncremPred  = 400
 
 for i in range(fluidSurr._p):
-    visInput  = np.vstack((fluidSurr.reducedDispData[i], fluidSurr.reducedPrevLoadData[i]))
-    visOutput = fluidSurr.reducedLoadData[i]
+    visInput  = np.vstack((fluidSurr.reducedControlData[i], fluidSurr.reducedPrevStateData[i]))
+    visOutput = fluidSurr.reducedStateData[i]
     ax[0].plot(visInput[k_lat, strtIncrems_lat[i]:], visOutput[j_lat, strtIncrems_lat[i]:],
                "-", linewidth=0.7, alpha=1,
                label=r"${\boldsymbol{x}}_{" + str(i + 1) + r"}^{n, r}$")
 
-new_input  = np.vstack((yData_tst[0], fluidSurr.reducLoad.encode(fieldsData_pre_tst[0])))
-true_output = fluidSurr.reducLoad.encode(fieldsData_post_tst[0])
+new_input  = np.vstack((yData_tst[0], fluidSurr.reducState.encode(fieldsData_pre_tst[0])))
+true_output = fluidSurr.reducState.encode(fieldsData_post_tst[0])
 ax[1].plot(new_input[k_lat, strtIncremPred:], true_output[j_lat, strtIncremPred:],
            "k", linewidth=1.0, label=r"$\textnormal{True }  \boldsymbol{x}_{*}^{n, r}$")
 
-new_preds = np.empty((fluidSurr._p, fluidSurr.reducLoad.latent_dim, yData_tst[0].shape[1]))
+new_preds = np.empty((fluidSurr._p, fluidSurr.reducState.latent_dim, yData_tst[0].shape[1]))
 for i in range(fluidSurr._p):
     xTest = np.vstack((
         yData_tst[0],
-        fluidSurr.reducLoadLocals[i].encode(fieldsData_pre_tst[0]),
+        fluidSurr.reducStateLocals[i].encode(fieldsData_pre_tst[0]),
     ))
     xTestCalibed = xTest.copy()
-    xTestCalibed[-fluidSurr.reducLoadLocals[i].pod.kept_rank:, :] = \
-        fluidSurr.calibrationQs[i] @ xTestCalibed[-fluidSurr.reducLoadLocals[i].pod.kept_rank:, :]
+    xTestCalibed[-fluidSurr.reducStateLocals[i].pod.kept_rank:, :] = \
+        fluidSurr.calibrationQs[i] @ xTestCalibed[-fluidSurr.reducStateLocals[i].pod.kept_rank:, :]
 
     new_preds[i] = fluidSurr.regressor[i].predict(xTest)
     new_preds[i] = fluidSurr.calibrationQs[i] @ new_preds[i]
@@ -367,7 +367,7 @@ for i in range(fluidSurr._p):
                "-", linewidth=0.7, alpha=0.6,
                label=r"$\widehat{\boldsymbol{x}}_{" + str(i + 1) + r"}^{n, r}$")
 
-predicted_output = np.dot(new_preds.T, fluidSurr.reducLoad.weights).T
+predicted_output = np.dot(new_preds.T, fluidSurr.reducState.weights).T
 ax[1].plot(new_input[k_lat, strtIncremPred:], predicted_output[j_lat, strtIncremPred:],
            "--", linewidth=1.0, alpha=1, color="palegoldenrod",
            label=r"$\textnormal{Predicted} \boldsymbol{x}_{*}^{n, r}$")
@@ -399,8 +399,8 @@ poss = [(0, 0), (0, 1), (1, 0), (1, 1)]
 
 for i in range(fluidSurr._p0):
     ax[poss[i]].set_prop_cycle(lc_local)
-    visInput  = fluidSurr.reducedLoadData[i].copy()
-    visOutput = fluidSurr.reducedLoadData[i].copy()
+    visInput  = fluidSurr.reducedStateData[i].copy()
+    visOutput = fluidSurr.reducedStateData[i].copy()
     visOutputCalibed = fluidSurr.calibrationQs[i] @ visOutput
 
     ax[poss[i]].plot(visInput[k, strtIncrems[i]:], visOutput[j, strtIncrems[i]:],
@@ -441,8 +441,8 @@ for i in range(4):
     ax[poss[i]].set_prop_cycle(lc_local)
     ax[poss[i]].view_init(elev=23, azim=120)
 
-    visInput  = fluidSurr.reducedLoadData[i].copy()
-    visOutput = fluidSurr.reducedLoadData[i].copy()
+    visInput  = fluidSurr.reducedStateData[i].copy()
+    visOutput = fluidSurr.reducedStateData[i].copy()
     visOutputCalibed = fluidSurr.calibrationQs[i] @ visOutput
 
     t0_s = strtIncrems[i]
@@ -481,11 +481,11 @@ results = np.empty_like(fieldsData_post_tst[0])
 for i in range(N_TST):
     results[:, i] = fluidSurr.predict(
         yData_tst[0][:, [i]], fieldsData_pre_tst[0][:, [i]],
-        solidReduc=None, params=np.array([[0.9]])
+        controlReduc=None, params=np.array([[0.9]])
     ).ravel()
     fluidSurr.augmentData(
         yData_tst[0][:, [i]], fieldsData_pre_tst[0][:, [i]],
-        fieldsData_post_tst[0][:, [i]], solidReduc=None,
+        fieldsData_post_tst[0][:, [i]], controlReduc=None,
         params=np.array([[0.9]]), stepsize=None, computeAngle=computeOnlineAngle,
     )
     if computeTotalAngle:
@@ -500,9 +500,9 @@ if args.skip_online_angle_comp and args.skip_total_angle_comp and args.skip_proj
 errs = relative_error(results, fieldsData_post_tst[0])
 
 print("GROUSE orthonormality residual: ",
-      np.linalg.norm((fluidSurr.reducLoad.pod.modes.T
-                      @ fluidSurr.reducLoad.pod.modes)
-                     - np.eye(fluidSurr.reducLoad.latent_dim)))
+      np.linalg.norm((fluidSurr.reducState.pod.modes.T
+                      @ fluidSurr.reducState.pod.modes)
+                     - np.eye(fluidSurr.reducState.latent_dim)))
 
 
 # ===========================================================================
@@ -545,7 +545,7 @@ if computeOnlineAngle and computeTotalAngle:
 # ===========================================================================
 print("Training Model F (Proposed - GROUSE, nonlinear) ...")
 t0 = time.time()
-fluidSurrNln = TrackedFluidSurrog(
+fluidSurrNln = TrackedParamDynSurrogate(
     reTrainThres=REGRESSION_FREQUENCY, maxLen=1000,
     updateBasis=True, updateThres=BASIS_FREQUENCY,
     automatic_weight=True, eps_for_automatic_weight=4.,
@@ -571,11 +571,11 @@ resultsNln = np.empty_like(fieldsData_post_tst[0])
 for i in range(N_TST):
     resultsNln[:, i] = fluidSurrNln.predict(
         yData_tst[0][:, [i]], fieldsData_pre_tst[0][:, [i]],
-        solidReduc=None, params=np.array([[0.9]])
+        controlReduc=None, params=np.array([[0.9]])
     ).ravel()
     fluidSurrNln.augmentData(
         yData_tst[0][:, [i]], fieldsData_pre_tst[0][:, [i]],
-        fieldsData_post_tst[0][:, [i]], solidReduc=None,
+        fieldsData_post_tst[0][:, [i]], controlReduc=None,
         params=np.array([[0.9]]), stepsize=None, computeAngle=False,
     )
 print(
@@ -589,7 +589,7 @@ errsNln = relative_error(resultsNln, fieldsData_post_tst[0])
 # 9.  Local basis with PAST update, nonlinear regression
 # ===========================================================================
 print("Training Model G (PAST, nonlinear) ...")
-fluidSurrPast = TrackedFluidSurrog(
+fluidSurrPast = TrackedParamDynSurrogate(
     reTrainThres=REGRESSION_FREQUENCY, maxLen=1000,
     updateBasis=True, updateThres=BASIS_FREQUENCY,
     automatic_weight=True, eps_for_automatic_weight=4.,
@@ -613,20 +613,20 @@ resultsPast = np.empty_like(fieldsData_post_tst[0])
 for i in range(N_TST):
     resultsPast[:, i] = fluidSurrPast.predict(
         yData_tst[0][:, [i]], fieldsData_pre_tst[0][:, [i]],
-        solidReduc=None, params=np.array([[0.9]])
+        controlReduc=None, params=np.array([[0.9]])
     ).ravel()
     fluidSurrPast.augmentData(
         yData_tst[0][:, [i]], fieldsData_pre_tst[0][:, [i]],
-        fieldsData_post_tst[0][:, [i]], solidReduc=None,
+        fieldsData_post_tst[0][:, [i]], controlReduc=None,
         params=np.array([[0.9]]), stepsize=None, computeAngle=False,
         update_method=4,
     )
 errsPast = relative_error(resultsPast, fieldsData_post_tst[0])
 
 print("PAST orthonormality residual (expected > 0): ",
-      np.linalg.norm((fluidSurrPast.reducLoad.pod.modes.T
-                      @ fluidSurrPast.reducLoad.pod.modes)
-                     - np.eye(fluidSurrPast.reducLoad.latent_dim)))
+      np.linalg.norm((fluidSurrPast.reducState.pod.modes.T
+                      @ fluidSurrPast.reducState.pod.modes)
+                     - np.eye(fluidSurrPast.reducState.latent_dim)))
 
 # ===========================================================================
 # 10. rDMDc baseline
@@ -637,9 +637,9 @@ fluidSurrRdmd.decompose(
     np.hstack(fieldsData_pre), rank=RANK,
     Y        = np.hstack(fieldsData_post),
     u_input  = np.hstack(yData),
-    precomp_std   = fluidSurr.reducLoad.rom.snap_norms,
-    precomp_mean  = fluidSurr.reducLoad.rom.mean_flow,
-    precomputed_modes = fluidSurr3.reducLoad.pod.modes.copy(), # Pre initialized with 
+    precomp_std   = fluidSurr.reducState.rom.snap_norms,
+    precomp_mean  = fluidSurr.reducState.rom.mean_flow,
+    precomputed_modes = fluidSurr3.reducState.pod.modes.copy(), # Pre initialized with 
                                                                # the interpolated modes
 )
 
@@ -667,7 +667,7 @@ errsRdmd = relative_error(resultsRdmd, fieldsData_post_tst[0])
 if COMPUTE_PROJECTION_ERRORS:
     print("Computing orthogonal projection errors ...")
 
-    romTracked = TrackedFluidSurrog(
+    romTracked = TrackedParamDynSurrogate(
         reTrainThres=200000, maxLen=1000,
         updateBasis=True, updateThres=500000,
         automatic_weight=True, eps_for_automatic_weight=4.,
@@ -689,9 +689,9 @@ if COMPUTE_PROJECTION_ERRORS:
         np.hstack(fieldsData_pre), rank=RANK,
         Y        = np.hstack(fieldsData_post),
         u_input  = np.hstack(yData),
-        precomp_std   = romTracked.reducLoad.rom.snap_norms,
-        precomp_mean  = romTracked.reducLoad.rom.mean_flow,
-        precomputed_modes = romTracked.reducLoad.pod.modes.copy(),
+        precomp_std   = romTracked.reducState.rom.snap_norms,
+        precomp_mean  = romTracked.reducState.rom.mean_flow,
+        precomputed_modes = romTracked.reducState.pod.modes.copy(),
     )
 
     relGlobalOrthNorms     = []
@@ -705,12 +705,12 @@ if COMPUTE_PROJECTION_ERRORS:
 
         relGlobalOrthNorms.append(
             np.linalg.norm(trueField
-                           - fluidSurr2.reducLoad.decode(fluidSurr2.reducLoad.encode(trueField)))
+                           - fluidSurr2.reducState.decode(fluidSurr2.reducState.encode(trueField)))
             / trueFieldNorm
         )
         relOrthNormsNoUpdate.append(
             np.linalg.norm(trueField
-                           - fluidSurr3.reducLoad.decode(fluidSurr3.reducLoad.encode(trueField)))
+                           - fluidSurr3.reducState.decode(fluidSurr3.reducState.encode(trueField)))
             / trueFieldNorm
         )
         relRdmdcInitializedNorm.append(
@@ -723,11 +723,11 @@ if COMPUTE_PROJECTION_ERRORS:
         )
         localGrouseNorm.append(
             np.linalg.norm(
-                trueField - romTracked.reducLoad.rom.decenter(
-                    romTracked.reducLoad.rom.denormalize(
+                trueField - romTracked.reducState.rom.decenter(
+                    romTracked.reducState.rom.denormalize(
                         romTracked.cloneBasis @ romTracked.cloneBasis.T
-                        @ romTracked.reducLoad.rom.normalize(
-                            romTracked.reducLoad.rom.center(trueField)
+                        @ romTracked.reducState.rom.normalize(
+                            romTracked.reducState.rom.center(trueField)
                         )))
             ) / trueFieldNorm
         )
@@ -735,7 +735,7 @@ if COMPUTE_PROJECTION_ERRORS:
         romRdmdcInt.pod.update(romRdmdcInt.rom.normalize(romRdmdcInt.rom.center(trueField)))
         rank1_update(
             romTracked.cloneBasis,
-            romTracked.reducLoad.rom.normalize(romTracked.reducLoad.rom.center(trueField)),
+            romTracked.reducState.rom.normalize(romTracked.reducState.rom.center(trueField)),
             None,
         )
 
@@ -820,23 +820,23 @@ ax[1].set_prop_cycle(lc_mid)
 
 k_gp = 14;  j_gp = 28;  strtIncremGP = 900
 
-new_input_nln  = np.vstack((yData_tst[0], fluidSurrNln.reducLoad.encode(fieldsData_pre_tst[0])))
-true_out_nln   = fluidSurrNln.reducLoad.encode(fieldsData_post_tst[0])
-new_input_past = np.vstack((yData_tst[0], fluidSurrPast.reducLoad.encode(fieldsData_pre_tst[0])))
-true_out_past  = fluidSurrPast.reducLoad.encode(fieldsData_post_tst[0])
+new_input_nln  = np.vstack((yData_tst[0], fluidSurrNln.reducState.encode(fieldsData_pre_tst[0])))
+true_out_nln   = fluidSurrNln.reducState.encode(fieldsData_post_tst[0])
+new_input_past = np.vstack((yData_tst[0], fluidSurrPast.reducState.encode(fieldsData_pre_tst[0])))
+true_out_past  = fluidSurrPast.reducState.encode(fieldsData_post_tst[0])
 
 ax[0].plot(new_input_nln[k_gp, strtIncremGP:],  true_out_nln[j_gp, strtIncremGP:],
            "k", linewidth=1.3, label=r"\textnormal{True}  $\boldsymbol{x}_{*}^{n, r}$")
 ax[1].plot(new_input_past[k_gp, strtIncremGP:], true_out_past[j_gp, strtIncremGP:],
            "k", linewidth=1.3, label=r"\textnormal{True}  $\boldsymbol{x}_{*}^{n, r}$")
 
-new_preds_nln  = np.empty((fluidSurrNln._p,  fluidSurrNln.reducLoad.latent_dim,  yData_tst[0].shape[1]))
-new_preds_past = np.empty((fluidSurrPast._p, fluidSurrPast.reducLoad.latent_dim, yData_tst[0].shape[1]))
+new_preds_nln  = np.empty((fluidSurrNln._p,  fluidSurrNln.reducState.latent_dim,  yData_tst[0].shape[1]))
+new_preds_past = np.empty((fluidSurrPast._p, fluidSurrPast.reducState.latent_dim, yData_tst[0].shape[1]))
 
 for i in range(fluidSurrNln._p):
     xTest = np.vstack((
         yData_tst[0],
-        fluidSurrNln.reducLoadLocals[i].encode(fieldsData_pre_tst[0]),
+        fluidSurrNln.reducStateLocals[i].encode(fieldsData_pre_tst[0]),
     ))
     xTestCalibed = xTest.copy()
     xTestCalibed[-RANK:, :] = fluidSurrNln.calibrationQs[i] @ xTestCalibed[-RANK:, :]
@@ -847,16 +847,16 @@ for i in range(fluidSurrNln._p):
                    "-", linewidth=0.6, alpha=0.4,
                    label=r"$\widehat{\boldsymbol{x}}_{" + str(i + 1) + r"}^{n, r}$")
 
-new_input_nln2 = np.vstack((yData_tst[0], fluidSurrNln.reducLoad.encode(fieldsData_pre_tst[0])))
+new_input_nln2 = np.vstack((yData_tst[0], fluidSurrNln.reducState.encode(fieldsData_pre_tst[0])))
 ax[0].plot(new_input_nln2[k_gp, strtIncremGP:],
-           (np.dot(new_preds_nln.T, fluidSurrNln.reducLoad.weights).T)[j_gp, strtIncremGP:],
+           (np.dot(new_preds_nln.T, fluidSurrNln.reducState.weights).T)[j_gp, strtIncremGP:],
            "-", linewidth=0.8, alpha=0.8,
            label=r"$\textnormal{Predicted }\widehat{\boldsymbol{x}}_{*}^{n, r}$")
 
 for i in range(fluidSurrPast._p):
     xTest = np.vstack((
         yData_tst[0],
-        fluidSurrPast.reducLoadLocals[i].encode(fieldsData_pre_tst[0]),
+        fluidSurrPast.reducStateLocals[i].encode(fieldsData_pre_tst[0]),
     ))
     xTestCalibed = xTest.copy()
     xTestCalibed[-RANK:, :] = fluidSurrPast.calibrationQs[i] @ xTestCalibed[-RANK:, :]
@@ -868,7 +868,7 @@ for i in range(fluidSurrPast._p):
                    label=r"$\widehat{\boldsymbol{x}}_{" + str(i + 1) + r"}^{n, r}$")
 
 ax[1].plot(new_input_past[k_gp, strtIncremGP:],
-           (np.dot(new_preds_past.T, fluidSurrPast.reducLoad.weights).T)[j_gp, strtIncremGP:],
+           (np.dot(new_preds_past.T, fluidSurrPast.reducState.weights).T)[j_gp, strtIncremGP:],
            "-", linewidth=0.8, alpha=0.8,
            label=r"$\textnormal{Predicted }\widehat{\boldsymbol{x}}_{*}^{n, r}$")
 
@@ -917,8 +917,8 @@ print("Generating modesFieldsComparison.pdf ...")
 
 # Scalar product between initial-basis and GROUSE-evolved-basis mode norms
 scalarP = []
-for i in range(fluidSurr.reducLoad.latent_dim):
-    vec1x    = fluidSurr.reducLoadLocals[fluidSurr._p0].pod.modes[:N_GRID, i]
+for i in range(fluidSurr.reducState.latent_dim):
+    vec1x    = fluidSurr.reducStateLocals[fluidSurr._p0].pod.modes[:N_GRID, i]
     vec1Norm = np.abs(vec1x)
     vec1 = vec1Norm / np.linalg.norm(vec1Norm)
 
@@ -933,7 +933,7 @@ mode_indices = [ids_[1], ids_[0]]          # two most-changed modes
 mode_labels  = ["1st", "2nd"]
 row_labels   = [r"\textnormal{Initial basis}", r"\textnormal{Final basis}"]
 basis_sources = [
-    lambda midx: fluidSurr.reducLoadLocals[fluidSurr._p0].pod.modes[:, midx],
+    lambda midx: fluidSurr.reducStateLocals[fluidSurr._p0].pod.modes[:, midx],
     lambda midx: fluidSurr.cloneBasis[:, midx],
 ]
 

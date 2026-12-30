@@ -22,7 +22,7 @@ import h5py
 import numpy as np
 import matplotlib.pyplot as plt
 
-from rom_am.tracked_fluid_surrogate import TrackedFluidSurrog
+from rom_am.tracked_param_dyn_surrogate import TrackedParamDynSurrogate
 
 FIELD_NAMES = ["Vx_grid", "Vy_grid", "p_grid"]
 N_GRID = 6405
@@ -40,8 +40,8 @@ LENGTHS = {0.5: 800, 0.7: 880, 0.9: 1000, 1.1: 1080, 1.3: 1160}
 SIDE_FOLDER = "results_figures_arrays/coSimData_ablation"
 
 TRAIN_KWARGS = dict(
-    rank_pres=RANK, smoothing=1e-1, kernel="cubic", degree=1, norm=[False, True], norm_regr="max",
-    normalization=["max", "norm"], weights=True, solidReduc=None,
+    rank_state=RANK, smoothing=1e-1, kernel="cubic", degree=1, norm=[False, True], norm_regr="max",
+    normalization=["max", "norm"], weights=True, controlReduc=None,
     multiple_param_regressor=True, cleanup=True, alg="snap",
 )
 
@@ -83,7 +83,7 @@ def relative_error(pred, true):
 
 def build(train_freqs, h5, reTrainThres, updateThres, updateBasis):
     pre, post, y = zip(*[load_train(h5, f) for f in train_freqs])
-    model = TrackedFluidSurrog(
+    model = TrackedParamDynSurrogate(
         reTrainThres=reTrainThres, maxLen=1000, updateBasis=updateBasis, updateThres=updateThres,
         automatic_weight=True, eps_for_automatic_weight=4., automatic_weight_at_retrain=True,
         updateOmega=False, output_folder=SIDE_FOLDER)
@@ -101,8 +101,8 @@ def run_online(model, test, freq, num_snaps=None):
     model.initialize_predictions(theta)
     out = np.empty_like(post[:, :num_snaps])
     for i in range(num_snaps):
-        out[:, i] = model.predict(y[:, [i]], pre[:, [i]], solidReduc=None, params=theta).ravel()
-        model.augmentData(y[:, [i]], pre[:, [i]], post[:, [i]], solidReduc=None, params=theta,
+        out[:, i] = model.predict(y[:, [i]], pre[:, [i]], controlReduc=None, params=theta).ravel()
+        model.augmentData(y[:, [i]], pre[:, [i]], post[:, [i]], controlReduc=None, params=theta,
                           stepsize=None, computeAngle=False)
     return relative_error(out, post[:, :num_snaps])
 
@@ -132,11 +132,11 @@ def study_weighting(h5, out_dir):
         test = load_test(h5, f)
         model = build(train_freqs, h5, NEVER, NEVER, False)
         model.initialize_predictions(np.array([[f]]))
-        grassmann_w = model.reducLoad.weights.copy()
+        grassmann_w = model.reducState.weights.copy()
         print(f"  held-out f={f}: training {train_freqs}")
         for b, s in enumerate(SCHEMES):
-            model.reducLoad.weights = grassmann_w.copy() if s == "Grassmann" else parameter_weights(s, train_freqs, f)
-            w = model.reducLoad.weights
+            model.reducState.weights = grassmann_w.copy() if s == "Grassmann" else parameter_weights(s, train_freqs, f)
+            w = model.reducState.weights
             err = run_online(model, test, f)
             med[a, b], mean[a, b] = np.median(err), err.mean()
             print(f"    {s:20s} weights={np.round(w, 3)}  median error={med[a, b]:.3e}  mean={mean[a, b]:.3e}")

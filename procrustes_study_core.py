@@ -1,7 +1,7 @@
 """
 Shared tools of the Procrustes / blending studies (offline, no FSI coupling).
 
-DiagTracked extends TrackedFluidSurrog without changing its default behaviour. It adds:
+DiagTracked extends TrackedParamDynSurrogate without changing its default behaviour. It adds:
   - the choice of the transformation applied to the output of the local regressions in the prediction
     (`align`) and to the online data buffer at the basis activation (`buffer`):
         "polar"    : orthogonal Procrustes matrix Q = U V^T, with U S V^T = SVD(Phi_new^T Phi_old) (proposed)
@@ -16,7 +16,7 @@ import collections
 
 import numpy as np
 
-from rom_am.tracked_fluid_surrogate import TrackedFluidSurrog
+from rom_am.tracked_param_dyn_surrogate import TrackedParamDynSurrogate
 
 
 def polar(M):
@@ -38,7 +38,7 @@ def col_rel_err(A, B):
     return np.linalg.norm(A - B, axis=0) / np.linalg.norm(B, axis=0)
 
 
-class DiagTracked(TrackedFluidSurrog):
+class DiagTracked(TrackedParamDynSurrogate):
     def __init__(self, *args, align="polar", buffer="polar", fixed_omega=None, **kwargs):
         self.fixed_omega = None
         self._ot = None
@@ -62,28 +62,28 @@ class DiagTracked(TrackedFluidSurrog):
         self._ot = value
 
     def _compute_calibrations(self, njobs=1, alg=None, already_computed_calibs=None):
-        cur = self.reducLoad.pod.modes
-        cross = [cur.T @ loc.pod.modes for loc in self.reducLoadLocals]
+        cur = self.reducState.pod.modes
+        cross = [cur.T @ loc.pod.modes for loc in self.reducStateLocals]
         self.calibrationQs = [transform(self.buffer, M) for M in cross]
         self.stacked_calib = np.stack([transform(self.align, M) for M in cross])
 
-    def augmentData(self, newdispData, newfluidPrevData, newfluidData, *args, **kwargs):
+    def augmentData(self, newControlData, newPrevStateData, newStateData, *args, **kwargs):
         if not self._predictedBasis:
             self.initialize_predictions(kwargs.get("params"), njobs=self.njobs_online, alg=self.alg_square_matrices)
-        rom = self.reducLoad.rom
-        self._zprev.appendleft(rom.normalize(rom.center(newfluidPrevData)).ravel())
-        self._zcur.appendleft(rom.normalize(rom.center(newfluidData)).ravel())
+        rom = self.reducState.rom
+        self._zprev.appendleft(rom.normalize(rom.center(newPrevStateData)).ravel())
+        self._zcur.appendleft(rom.normalize(rom.center(newStateData)).ravel())
         self._age.appendleft(0)
         self._step += 1
         n_act = len(self.records)
-        super().augmentData(newdispData, newfluidPrevData, newfluidData, *args, **kwargs)
+        super().augmentData(newControlData, newPrevStateData, newStateData, *args, **kwargs)
         if len(self.records) > n_act:
             self.act_steps.append(self._step - 1)
 
-    def _updateLoadBasis(self, solidReduc, current_t=-1):
-        old = self.reducLoad.pod.modes.copy()
-        super()._updateLoadBasis(solidReduc, current_t)
-        self._record(old, self.reducLoad.pod.modes)
+    def _updateStateBasis(self, controlReduc, current_t=-1):
+        old = self.reducState.pod.modes.copy()
+        super()._updateStateBasis(controlReduc, current_t)
+        self._record(old, self.reducState.pod.modes)
 
     def _record(self, old, new):
         M = new.T @ old

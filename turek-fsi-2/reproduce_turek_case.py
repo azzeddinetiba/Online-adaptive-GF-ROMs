@@ -4,10 +4,10 @@ Reproduce results and figures for the Turek FSI benchmark (fsi_turek_2 test case
 This script trains and evaluates several surrogate models for online interface-force
 prediction on the Turek FSI benchmark:
 
-  - Global static basis with linear interpolation (FluidSurrog)
+  - Global static basis with linear interpolation (DynSurrogate)
   - Global static basis with nonlinear (quadratic) regression
   - Global static basis with parametric regression
-  - Local static basis with linear interpolation (TrackedFluidSurrog, no basis update)
+  - Local static basis with linear interpolation (TrackedParamDynSurrogate, no basis update)
   - Proposed: Local basis with GROUSE update + linear interpolation
   - Proposed: Local basis with GROUSE update + nonlinear regression
   - Recursive DMDc (rDMDc)
@@ -88,8 +88,8 @@ else:
 sys.path.append(args.scripts_root)
 
 from importData import importData
-from rom_am.fluid_surrogate import FluidSurrog
-from rom_am.tracked_fluid_surrogate import TrackedFluidSurrog
+from rom_am.dyn_surrogate import DynSurrogate
+from rom_am.tracked_param_dyn_surrogate import TrackedParamDynSurrogate
 from rom_am.rdmdc import RDMDC
 from rom_am.utils.riemannian import angles
 
@@ -119,7 +119,7 @@ REMOVE_DTS_SINGLE = int(8 / 0.008)
 CUTOFF_INCR = int(20 / DT) - 1
 RANK = 24  # max of 99.99% energy criterion-based rank
 # This rank is calculated on an a priori basis. Computing it inside
-# TrackedFluidSurrog.train() is not yet implemented. It will be soon.
+# TrackedParamDynSurrogate.train() is not yet implemented. It will be soon.
 # That would not change the behaviour or computing time.
 
 TRAIN_CODES = ["vel0-9rho0-9", "vel0-9rho1-1", "vel1-1rho1-1", "vel1-1rho0-9"]
@@ -174,17 +174,17 @@ print("Training the solid ROM ...")
  dispConvData_forSolid, size_forSolid) = importData(
     names, remove_dts, remove_corners=True, remove_noise=True, cutoff_incr=[CUTOFF_INCR], removed_dofs=[896, 897, 900, 901]
 )
-solidROM = FluidSurrog(maxLen=11000, reTrainThres=780)
+solidROM = DynSurrogate(maxLen=11000, reTrainThres=780)
 solidROM.train(
     loadData_forSolid, dispConvData_forSolid, dispData_forSolid,
-    rank_pres=18, rank_disp=3, smoothing=1e-6,
+    rank_state=18, rank_control=3, smoothing=1e-6,
     kernel="polyC", degree=1, norm=[True, True],
     center=[True, True], normalization=["max", "max"],
-    norm_regr="max", solidReduc=None,
+    norm_regr="max", controlReduc=None,
 )
-print(f"  reduced from {solidROM.reducLoad.high_dim} to {solidROM.reducLoad.latent_dim}")
+print(f"  reduced from {solidROM.reducState.high_dim} to {solidROM.reducState.latent_dim}")
 
-solidReducSaved = copy.deepcopy(solidROM.reducLoad)
+solidReducSaved = copy.deepcopy(solidROM.reducState)
 del loadData_forSolid, dispData_forSolid, dispConvData_forSolid
 
 # ===========================================================================
@@ -198,16 +198,16 @@ reTrainThres = 60
 maxLen = 5000
 updateThres = 200
 
-fluidSurr = TrackedFluidSurrog(
+fluidSurr = TrackedParamDynSurrogate(
     reTrainThres=reTrainThres, maxLen=maxLen,
     updateBasis=True, updateThres=updateThres, updateOmega=True,
 )
 t0 = time.time()
 fluidSurr.train(
     dispData_forFluid, loadConvData_forFluid, loadData_forFluid,
-    rank_pres=RANK, smoothing=1e-5, kernel="polyC", degree=1,
+    rank_state=RANK, smoothing=1e-5, kernel="polyC", degree=1,
     norm=[False, True], norm_regr="std", normalization=["max", "norm"],
-    params=PARAM_INS, weights=True, solidReduc=solidReducSaved,
+    params=PARAM_INS, weights=True, controlReduc=solidReducSaved,
     multiple_param_regressor=True, cleanup=False,
 )
 print(f"  Training time [Linear regression]: {time.time() - t0:.3f} s")
@@ -226,15 +226,15 @@ _, _, _, _, loadData_forSolid, dispData_forSolid, dispConvData_forSolid, size_fo
     importData(names, remove_dts, remove_corners=True, remove_noise=True, cutoff_incr=[CUTOFF_INCR],
                removed_dofs=[896, 897, 900, 901])
 
-solidROM = FluidSurrog(maxLen=11000, reTrainThres=780)
+solidROM = DynSurrogate(maxLen=11000, reTrainThres=780)
 solidROM.train(
     loadData_forSolid, dispConvData_forSolid, dispData_forSolid,
-    rank_pres=18, rank_disp=3, smoothing=1e-6,
+    rank_state=18, rank_control=3, smoothing=1e-6,
     kernel="polyC", degree=1, norm=[True, True],
     center=[True, True], normalization=["max", "max"],
-    norm_regr="max", solidReduc=fluidSurr.reducLoad, precomputedReducLoad=solidReducSaved,
+    norm_regr="max", controlReduc=fluidSurr.reducState, precomputedReducState=solidReducSaved,
 )
-print(f"  reduced from {solidROM.reducLoad.high_dim} to {solidROM.reducLoad.latent_dim}")
+print(f"  reduced from {solidROM.reducState.high_dim} to {solidROM.reducState.latent_dim}")
 del loadData_forSolid, dispData_forSolid, dispConvData_forSolid
 
 # ===========================================================================
@@ -252,12 +252,12 @@ for i in range(fluidSurr._p):
     ax[poss[i]].set_prop_cycle(LOCAL_LINE_CYCLER)
 
     if classical_phase_space:
-        visInput = fluidSurr.reducedLoadData[i].copy()
+        visInput = fluidSurr.reducedStateData[i].copy()
     else:
-        temp = fluidSurr.reducedPrevLoadData[i].copy()
-        visInput = np.vstack((fluidSurr.reducedDispData[i], fluidSurr.calibrationQs[i] @ temp))
+        temp = fluidSurr.reducedPrevStateData[i].copy()
+        visInput = np.vstack((fluidSurr.reducedControlData[i], fluidSurr.calibrationQs[i] @ temp))
 
-    visOutput = fluidSurr.reducedLoadData[i].copy()
+    visOutput = fluidSurr.reducedStateData[i].copy()
     visOutputCalibed = fluidSurr.calibrationQs[i] @ visOutput
 
     ax[poss[i]].plot(visInput[k, strtIncrems[i]:], visOutput[j, strtIncrems[i]:], "-",
@@ -293,8 +293,8 @@ for i in range(fluidSurr._p):
     ax[poss[i]].set_prop_cycle(LOCAL_LINE_CYCLER)
     ax[poss[i]].view_init(elev=base_elev, azim=base_azim)
 
-    visInput = fluidSurr.reducedLoadData[i].copy()
-    visOutput = fluidSurr.reducedLoadData[i].copy()
+    visInput = fluidSurr.reducedStateData[i].copy()
+    visOutput = fluidSurr.reducedStateData[i].copy()
     visOutputCalibed = fluidSurr.calibrationQs[i] @ visOutput
 
     t0_s = strtIncrems[i]
@@ -334,35 +334,35 @@ strtIncrems_lat = [20, 0, 0, 0]
 strtIncremPred = 0
 
 for i in range(fluidSurr._p):
-    visInput = np.vstack((fluidSurr.reducedDispData[i], fluidSurr.reducedPrevLoadData[i]))
-    visOutput = fluidSurr.reducedLoadData[i]
+    visInput = np.vstack((fluidSurr.reducedControlData[i], fluidSurr.reducedPrevStateData[i]))
+    visOutput = fluidSurr.reducedStateData[i]
     ax[0].plot(visInput[k, strtIncrems_lat[i]:], visOutput[j, strtIncrems_lat[i]:], "-",
                linewidth=0.8, alpha=0.5, label="${\\boldsymbol{x}}_{" + str(i + 1) + "}^{n, r}$")
 
 new_input = np.vstack((
-    solidROM.reducLoad.encode(dispTestData_Fl, high_dim=False),
-    fluidSurr.reducLoad.encode(loadConvTestData_Fl),
+    solidROM.reducState.encode(dispTestData_Fl, high_dim=False),
+    fluidSurr.reducState.encode(loadConvTestData_Fl),
 ))
-true_output = fluidSurr.reducLoad.encode(loadTestData_Fl)
+true_output = fluidSurr.reducState.encode(loadTestData_Fl)
 ax[1].plot(new_input[k, strtIncremPred:], true_output[j, strtIncremPred:], "k",
            linewidth=1.0, label="$\\textnormal{True }  \\boldsymbol{x}_{*}^{n, r}$")
 
-new_preds = np.empty((fluidSurr._p, fluidSurr.reducLoad.latent_dim, dispTestData_Fl.shape[1]))
+new_preds = np.empty((fluidSurr._p, fluidSurr.reducState.latent_dim, dispTestData_Fl.shape[1]))
 for i in range(fluidSurr._p):
     xTest = np.vstack((
-        solidROM.reducLoad.encode(dispTestData_Fl, high_dim=False),
-        fluidSurr.reducLoadLocals[i].encode(loadConvTestData_Fl, invertModesAccumulated=True),
+        solidROM.reducState.encode(dispTestData_Fl, high_dim=False),
+        fluidSurr.reducStateLocals[i].encode(loadConvTestData_Fl, invertModesAccumulated=True),
     ))
     xTestCalibed = xTest.copy()
-    xTestCalibed[-fluidSurr.reducLoadLocals[i].pod.kept_rank:, :] = \
-        fluidSurr.calibrationQs[i] @ xTestCalibed[-fluidSurr.reducLoadLocals[i].pod.kept_rank:, :]
+    xTestCalibed[-fluidSurr.reducStateLocals[i].pod.kept_rank:, :] = \
+        fluidSurr.calibrationQs[i] @ xTestCalibed[-fluidSurr.reducStateLocals[i].pod.kept_rank:, :]
 
     new_preds[i, :, :] = fluidSurr.regressor[i].predict(xTest)
     new_preds[i, :] = fluidSurr.calibrationQs[i] @ new_preds[i, :]
     ax[1].plot(xTestCalibed[k, strtIncrems_lat[i]:], new_preds[i, j, strtIncrems_lat[i]:], "-",
                linewidth=0.7, alpha=0.6, label="$\\widehat{\\boldsymbol{x}}_{" + str(i + 1) + "}^{n, r}$")
 
-predicted_output = np.dot(new_preds.T, fluidSurr.reducLoad.weights).T
+predicted_output = np.dot(new_preds.T, fluidSurr.reducState.weights).T
 ax[1].plot(new_input[k, strtIncremPred:], predicted_output[j, strtIncremPred:], "--",
            linewidth=1.0, alpha=1, color="palegoldenrod",
            label="$\\textnormal{Predicted } \\boldsymbol{x}_{*}^{n, r}$")
@@ -386,22 +386,22 @@ print("Training Model: Global static basis (linear) ...")
 loadData_forFluid, dispData_forFluid, loadConvData_forFluid, size_forFluid, _, _, _, _ = \
     load_train_data(names, remove_dts, return_list=False)
 
-fluidSurr2 = FluidSurrog(reTrainThres=reTrainThres, maxLen=maxLen)
+fluidSurr2 = DynSurrogate(reTrainThres=reTrainThres, maxLen=maxLen)
 fluidSurr2.train(
     dispData_forFluid, loadConvData_forFluid, loadData_forFluid,
-    rank_pres=RANK, smoothing=1e-5, kernel="polyC", degree=1,
+    rank_state=RANK, smoothing=1e-5, kernel="polyC", degree=1,
     norm=[False, True], norm_regr="std", normalization=["max", "norm"],
-    weights=True, solidReduc=solidReducSaved, multiple_param_regressor=False,
+    weights=True, controlReduc=solidReducSaved, multiple_param_regressor=False,
 )
 
 results2 = np.empty_like(loadTestData_Fl)
 for i in range(dispTestData_Fl.shape[1]):
     results2[:, i] = fluidSurr2.predict(
-        dispTestData_Fl[:, [i]], loadConvTestData_Fl[:, [i]], solidReduc=solidROM.reducLoad
+        dispTestData_Fl[:, [i]], loadConvTestData_Fl[:, [i]], controlReduc=solidROM.reducState
     ).ravel()
     fluidSurr2.augmentData(
         dispTestData_Fl[:, [i]], loadConvTestData_Fl[:, [i]], loadTestData_Fl[:, [i]],
-        solidReduc=solidROM.reducLoad,
+        controlReduc=solidROM.reducState,
     )
 
 
@@ -409,21 +409,21 @@ for i in range(dispTestData_Fl.shape[1]):
 # 9.  Model: Global static basis, nonlinear (quadratic) regression
 # ===========================================================================
 print("Training Model: Global static basis (nonlinear) ...")
-fluidSurr2Nln = FluidSurrog(reTrainThres=reTrainThres, maxLen=maxLen)
+fluidSurr2Nln = DynSurrogate(reTrainThres=reTrainThres, maxLen=maxLen)
 fluidSurr2Nln.train(
     dispData_forFluid, loadConvData_forFluid, loadData_forFluid,
-    rank_pres=RANK, smoothing=1e-5, kernel="polyC", degree=2,
+    rank_state=RANK, smoothing=1e-5, kernel="polyC", degree=2,
     norm=[False, True], norm_regr="std", normalization=["max", "norm"],
-    weights=True, solidReduc=solidReducSaved, multiple_param_regressor=False,
+    weights=True, controlReduc=solidReducSaved, multiple_param_regressor=False,
 )
 results2Nln = np.empty_like(loadTestData_Fl)
 for i in range(dispTestData_Fl.shape[1]):
     results2Nln[:, i] = fluidSurr2Nln.predict(
-        dispTestData_Fl[:, [i]], loadConvTestData_Fl[:, [i]], solidReduc=solidROM.reducLoad
+        dispTestData_Fl[:, [i]], loadConvTestData_Fl[:, [i]], controlReduc=solidROM.reducState
     ).ravel()
     fluidSurr2Nln.augmentData(
         dispTestData_Fl[:, [i]], loadConvTestData_Fl[:, [i]], loadTestData_Fl[:, [i]],
-        solidReduc=solidROM.reducLoad,
+        controlReduc=solidROM.reducState,
     )
 trueNorms = np.linalg.norm(loadTestData_Fl, axis=0)
 errs2Nln = relative_error(results2Nln, loadTestData_Fl, trueNorms)[:-4]
@@ -436,15 +436,15 @@ print("Training Model: Local static basis (no update) ...")
 loadData_forFluid, dispData_forFluid, loadConvData_forFluid, size_forFluid, _, _, _, _ = \
     load_train_data(names, remove_dts, return_list=True)
 
-fluidSurr3 = TrackedFluidSurrog(
+fluidSurr3 = TrackedParamDynSurrogate(
     reTrainThres=reTrainThres, maxLen=maxLen, updateBasis=True,
     updateThres=2_000_000, updateOmega=True,
 )
 fluidSurr3.train(
     dispData_forFluid, loadConvData_forFluid, loadData_forFluid,
-    rank_pres=RANK, smoothing=1e-5, kernel="polyC", degree=1,
+    rank_state=RANK, smoothing=1e-5, kernel="polyC", degree=1,
     norm=[False, True], norm_regr="std", normalization=["max", "norm"],
-    params=PARAM_INS, weights=True, solidReduc=solidReducSaved,
+    params=PARAM_INS, weights=True, controlReduc=solidReducSaved,
     multiple_param_regressor=True, cleanup=True,
 )
 fluidSurr3.initialize_predictions(np.array([[1.0], [1.0]]))
@@ -454,11 +454,11 @@ results3 = np.empty_like(loadTestData_Fl)
 for i in range(dispTestData_Fl.shape[1]):
     results3[:, i] = fluidSurr3.predict(
         dispTestData_Fl[:, [i]], loadConvTestData_Fl[:, [i]],
-        solidReduc=solidROM.reducLoad, params=np.array([[1.0], [1.0]]),
+        controlReduc=solidROM.reducState, params=np.array([[1.0], [1.0]]),
     ).ravel()
     fluidSurr3.augmentData(
         dispTestData_Fl[:, [i]], loadConvTestData_Fl[:, [i]], loadTestData_Fl[:, [i]],
-        params=np.array([[1.0], [1.0]]), solidReduc=solidROM.reducLoad,
+        params=np.array([[1.0], [1.0]]), controlReduc=solidROM.reducState,
     )
 
 # ===========================================================================
@@ -482,33 +482,33 @@ t0 = time.time()
 for i in range(dispTestData_Fl.shape[1]):
     results[:, i] = fluidSurr.predict(
         dispTestData_Fl[:, [i]], loadConvTestData_Fl[:, [i]],
-        solidReduc=solidROM.reducLoad, params=np.array([[1.0], [1.0]]),
+        controlReduc=solidROM.reducState, params=np.array([[1.0], [1.0]]),
     ).ravel()
     trueField = loadTestData_Fl[:, [i]]
 
     if computeProjectionErrs:
         trueFieldNorm = np.linalg.norm(trueField)
         relGlobalOrthNorms.append(
-            np.linalg.norm(trueField - fluidSurr2.reducLoad.decode(
-                fluidSurr2.reducLoad.encode(trueField))) / trueFieldNorm)
+            np.linalg.norm(trueField - fluidSurr2.reducState.decode(
+                fluidSurr2.reducState.encode(trueField))) / trueFieldNorm)
         relOrthNormsNoUpdate.append(
-            np.linalg.norm(trueField - fluidSurr3.reducLoad.decode(
-                fluidSurr3.reducLoad.encode(trueField))) / trueFieldNorm)
+            np.linalg.norm(trueField - fluidSurr3.reducState.decode(
+                fluidSurr3.reducState.encode(trueField))) / trueFieldNorm)
         relOrthNorms.append(
-            np.linalg.norm(trueField - fluidSurr.reducLoad.rom.decenter(
-                fluidSurr.reducLoad.rom.denormalize(
+            np.linalg.norm(trueField - fluidSurr.reducState.rom.decenter(
+                fluidSurr.reducState.rom.denormalize(
                     fluidSurr.cloneBasis @ fluidSurr.cloneBasis.T
-                    @ fluidSurr.reducLoad.rom.normalize(
-                        fluidSurr.reducLoad.rom.center(trueField)
+                    @ fluidSurr.reducState.rom.normalize(
+                        fluidSurr.reducState.rom.center(trueField)
                     )))) / trueFieldNorm)
         for j_ in range(PARAM_INS.shape[1]):
             relRefOrthNorms[j_, i] = np.linalg.norm(
-                trueField - fluidSurr.reducLoadLocals[j_].decode(
-                    fluidSurr.reducLoadLocals[j_].encode(trueField))) / trueFieldNorm
+                trueField - fluidSurr.reducStateLocals[j_].decode(
+                    fluidSurr.reducStateLocals[j_].encode(trueField))) / trueFieldNorm
 
     fluidSurr.augmentData(
         dispTestData_Fl[:, [i]], loadConvTestData_Fl[:, [i]], loadTestData_Fl[:, [i]],
-        solidReduc=solidROM.reducLoad, params=np.array([[1.0], [1.0]]),
+        controlReduc=solidROM.reducState, params=np.array([[1.0], [1.0]]),
         stepsize="complete", computeAngle=computeOnlineAngle,
     )
     if computeTotalAngle:
@@ -581,15 +581,15 @@ loadData_forFluid, dispData_forFluid, loadConvData_forFluid, size_forFluid, _, _
     load_train_data(names, remove_dts, return_list=True)
 
 t0 = time.time()
-fluidSurrNln = TrackedFluidSurrog(
+fluidSurrNln = TrackedParamDynSurrogate(
     reTrainThres=reTrainThres, maxLen=maxLen, updateBasis=True,
     updateThres=updateThres, updateOmega=True, # automatic_weight=True
 )
 fluidSurrNln.train(
     dispData_forFluid, loadConvData_forFluid, loadData_forFluid,
-    rank_pres=RANK, smoothing=1e-5, kernel="polyC", degree=2,
+    rank_state=RANK, smoothing=1e-5, kernel="polyC", degree=2,
     norm=[False, True], norm_regr="std", normalization=["max", "norm"],
-    params=PARAM_INS, weights=True, solidReduc=solidReducSaved,
+    params=PARAM_INS, weights=True, controlReduc=solidReducSaved,
     multiple_param_regressor=True, cleanup=True,
 )
 print(f"  Training time [Nln regression]: {time.time() - t0:.3f} s")
@@ -599,11 +599,11 @@ resultsNln = np.empty_like(loadTestData_Fl)
 for i in range(dispTestData_Fl.shape[1]):
     resultsNln[:, i] = fluidSurrNln.predict(
         dispTestData_Fl[:, [i]], loadConvTestData_Fl[:, [i]],
-        solidReduc=solidROM.reducLoad, params=np.array([[1.0], [1.0]]),
+        controlReduc=solidROM.reducState, params=np.array([[1.0], [1.0]]),
     ).ravel()
     fluidSurrNln.augmentData(
         dispTestData_Fl[:, [i]], loadConvTestData_Fl[:, [i]], loadTestData_Fl[:, [i]],
-        solidReduc=solidROM.reducLoad, params=np.array([[1.0], [1.0]]),
+        controlReduc=solidROM.reducState, params=np.array([[1.0], [1.0]]),
         stepsize="complete", computeAngle=False,
     )
 print(
@@ -626,12 +626,12 @@ loadData_forFluid, dispData_forFluid, loadConvData_forFluid, size_forFluid, _, _
     load_train_data(names, remove_dts, return_list=False)
 loadData_forFluid_list, _, _, _, _, _, _, _ = load_train_data(names, remove_dts, return_list=True)
 
-fluidSurr4 = FluidSurrog(reTrainThres=reTrainThres, maxLen=maxLen)
+fluidSurr4 = DynSurrogate(reTrainThres=reTrainThres, maxLen=maxLen)
 fluidSurr4.train(
     dispData_forFluid, loadConvData_forFluid, loadData_forFluid,
-    rank_pres=RANK, smoothing=1e-5, kernel="polyC", degree=1,
+    rank_state=RANK, smoothing=1e-5, kernel="polyC", degree=1,
     norm=[False, True], norm_regr="std", normalization=["max", "norm"],
-    weights=True, solidReduc=solidReducSaved, multiple_param_regressor=False,
+    weights=True, controlReduc=solidReducSaved, multiple_param_regressor=False,
     params=np.repeat(PARAM_INS, [a.shape[1] for a in loadData_forFluid_list], axis=1),
 )
 
@@ -639,11 +639,11 @@ results4 = np.empty_like(loadTestData_Fl)
 for i in range(dispTestData_Fl.shape[1]):
     results4[:, i] = fluidSurr4.predict(
         dispTestData_Fl[:, [i]], loadConvTestData_Fl[:, [i]],
-        solidReduc=solidROM.reducLoad, params=np.array([[1.0], [1.0]]),
+        controlReduc=solidROM.reducState, params=np.array([[1.0], [1.0]]),
     ).ravel()
     fluidSurr4.augmentData(
         dispTestData_Fl[:, [i]], loadConvTestData_Fl[:, [i]], loadTestData_Fl[:, [i]],
-        params=np.array([[1.0], [1.0]]), solidReduc=solidROM.reducLoad,
+        params=np.array([[1.0], [1.0]]), controlReduc=solidROM.reducState,
     )
 del loadData_forFluid, dispData_forFluid, loadConvData_forFluid
 
@@ -657,21 +657,21 @@ loadData_forFluid, dispData_forFluid, loadConvData_forFluid, size_forFluid, _, _
 fluidSurrRdmd = RDMDC(epsilon=0.01, lambdaForgetBasis=0.95, lambdaForget=0.95)
 fluidSurrRdmd.decompose(
     loadConvData_forFluid, rank=RANK, Y=loadData_forFluid,
-    u_input=solidROM.reducLoad.encode(dispData_forFluid),
-    precomp_std=fluidSurr.reducLoad.rom.snap_norms,
-    precomp_mean=fluidSurr.reducLoad.rom.mean_flow,
-    precomputed_modes=fluidSurr3.reducLoad.pod.modes.copy(),
+    u_input=solidROM.reducState.encode(dispData_forFluid),
+    precomp_std=fluidSurr.reducState.rom.snap_norms,
+    precomp_mean=fluidSurr.reducState.rom.mean_flow,
+    precomputed_modes=fluidSurr3.reducState.pod.modes.copy(),
 )
 
 t0 = time.time()
 resultsRdmd = np.empty_like(loadTestData_Fl)
 for i in range(dispTestData_Fl.shape[1]):
     resultsRdmd[:, i] = fluidSurrRdmd.predict(
-        loadConvTestData_Fl[:, [i]], solidROM.reducLoad.encode(dispTestData_Fl[:, [i]])
+        loadConvTestData_Fl[:, [i]], solidROM.reducState.encode(dispTestData_Fl[:, [i]])
     ).ravel()
     fluidSurrRdmd.update(
         loadTestData_Fl[:, [i]], loadConvTestData_Fl[:, [i]],
-        solidROM.reducLoad.encode(dispTestData_Fl[:, [i]]),
+        solidROM.reducState.encode(dispTestData_Fl[:, [i]]),
     )
 print("Total prediction and update time for rDMDC: ", time.time() - t0, " s")
 del loadData_forFluid, dispData_forFluid, loadConvData_forFluid
